@@ -1,66 +1,100 @@
-import Image from "next/image";
-import styles from "./page.module.css";
+'use client';
+
+import { useState, useEffect } from 'react';
+import { useFeedManager } from './hooks/useFeedManager';
+import AddFeed from './components/AddFeed';
+import ArticleGrid from './components/ArticleGrid';
+import styles from './page.module.css';
 
 export default function Home() {
+  const { feeds, addFeed, removeFeed, isLoaded } = useFeedManager();
+  const [articles, setArticles] = useState([]);
+  const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    if (!isLoaded) return;
+
+    const fetchAllFeeds = async () => {
+      if (feeds.length === 0) {
+        setArticles([]);
+        return;
+      }
+
+      setLoading(true);
+      try {
+        const feedPromises = feeds.map(async (url) => {
+          try {
+            const res = await fetch(`/api/feed?url=${encodeURIComponent(url)}`);
+            if (!res.ok) return null;
+            const data = await res.json();
+            return data.items.map(item => ({
+              article: item,
+              source: data.title,
+              isoDate: item.isoDate || item.pubDate
+            }));
+          } catch (e) {
+            console.error(`Error fetching ${url}`, e);
+            return null;
+          }
+        });
+
+        const results = await Promise.all(feedPromises);
+        const allArticles = results
+          .flat()
+          .filter(Boolean)
+          .sort((a, b) => new Date(b.isoDate) - new Date(a.isoDate));
+
+        setArticles(allArticles);
+      } catch (error) {
+        console.error('Error fetching feeds', error);
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchAllFeeds();
+  }, [feeds, isLoaded]);
+
   return (
-    <div className={styles.page}>
-      <main className={styles.main}>
-        <Image
-          className={styles.logo}
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className={styles.intro}>
-          <h1>To get started, edit the page.js file.</h1>
-          <p>
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
+    <main className={styles.main}>
+      <header className={`glass-header ${styles.header}`}>
+        <div className="container">
+          <div className={styles.headerContent}>
+            <h1 className={styles.title}>RSS Reader</h1>
+            <div className={styles.stats}>
+              <span>{feeds.length} Feeds</span>
+              <span className={styles.divider}>•</span>
+              <span>{articles.length} Stories</span>
+            </div>
+          </div>
         </div>
-        <div className={styles.ctas}>
-          <a
-            className={styles.primary}
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className={styles.logo}
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={16}
-            />
-            Deploy Now
-          </a>
-          <a
-            className={styles.secondary}
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
+      </header>
+
+      <div className="container">
+        <div className={styles.controls}>
+          <AddFeed onAdd={addFeed} />
+
+          {feeds.length > 0 && (
+            <div className={styles.feedList}>
+              {feeds.map(feed => (
+                <div key={feed} className={styles.feedChip}>
+                  <span className={styles.feedUrl}>{new URL(feed).hostname}</span>
+                  <button onClick={() => removeFeed(feed)} className={styles.removeBtn}>×</button>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
-      </main>
-    </div>
+
+        {loading ? (
+          <div className={styles.loading}>
+            <div className={styles.spinner}></div>
+            <p>Syncing your feeds...</p>
+          </div>
+        ) : (
+          <ArticleGrid articles={articles} />
+        )}
+      </div>
+    </main>
   );
 }
